@@ -463,12 +463,6 @@ intentional.
 
 ---
 
-## Screenshots
-
-_(Add mobile app, Command Center, and ML playground screenshots here.)_
-
----
-
 ## Contributing
 
 Contributions, suggestions, and bug reports are welcome.
