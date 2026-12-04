@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MoDoNER Offline Safety Hub</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #0b1120; color: #f8fafc; overflow: hidden; }
+    #status-bar {
+      height: 44px; background: #0f172a; border-bottom: 1px solid #1e293b;
+      display: flex; align-items: center; justify-content: space-between; padding: 0 14px; font-size: 12px;
+    }
+    .badge { padding: 3px 8px; border-radius: 999px; font-weight: 700; font-size: 11px; margin-right: 6px; }
+    .b-off { background: #7f1d1d; color: #fecaca; }
+    .b-ok { background: #14532d; color: #86efac; }
+    .b-warn { background: #78350f; color: #fde68a; }
+    .b-info { background: #1e3a8a; color: #bfdbfe; }
+    #layout { display: flex; height: calc(100vh - 44px); }
+    #map { flex: 1; height: 100%; }
+    #sidebar {
+      width: 400px; background: #0f172a; border-left: 1px solid #1e293b;
+      display: flex; flex-direction: column; height: 100%; font-size: 12.5px;
+    }
+    .tabs { display: flex; border-bottom: 1px solid #1e293b; background: #0b1120; }
+    .tab-btn {
+      flex: 1; padding: 11px 8px; background: transparent; border: none; border-bottom: 2px solid transparent;
+      color: #94a3b8; font-weight: 700; font-size: 12px; cursor: pointer; border-radius: 0;
+    }
+    .tab-btn.active { color: #38bdf8; border-bottom-color: #38bdf8; background: #0f172a; }
+    .tab-pane { display: none; flex: 1; overflow-y: auto; padding: 12px 14px; }
+    .tab-pane.active { display: block; }
+    .sec-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: #38bdf8; font-weight: 700; margin: 10px 0 6px; }
+    .card { background: #1e293b; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+    .row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+    button {
+      border: 1px solid #334155; background: #1e293b; color: #e2e8f0;
+      padding: 6px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    button.active { background: #2563eb; border-color: #3b82f6; color: #fff; }
+    button.green { background: #16a34a; border-color: #16a34a; color: #fff; }
+    button.danger { background: #dc2626; border-color: #dc2626; color: #fff; }
+    button.amber { background: #d97706; border-color: #d97706; color: #0f172a; }
+    .pill { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; cursor: pointer; border: 1px solid rgba(255,255,255,0.2); }
+    .pill.inactive { opacity: 0.35; }
+    .bar-row { margin-bottom: 6px; }
+    .bar-lbl { display: flex; justify-content: space-between; font-size: 11px; color: #cbd5e1; margin-bottom: 2px; }
+    .bar-track { height: 6px; background: #0f172a; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 0.25s ease; }
+    .compare-pill {
+      display: flex; justify-content: space-between; background: #0f172a; border: 1px solid #334155;
+      padding: 6px 9px; border-radius: 6px; font-size: 11px; margin-top: 7px;
+    }
+    .rec-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 7px 9px; border-radius: 6px; background: #0f172a; margin-bottom: 6px; cursor: pointer;
+    }
+    .rec-item:hover { background: #334155; }
+    ol.steps { padding-left: 18px; margin: 6px 0 0; color: #cbd5e1; font-size: 11.5px; }
+    ol.steps li { margin-bottom: 4px; padding: 2px 4px; border-radius: 4px; }
+    ol.steps li.active-step { background: #1e3a8a; color: #ffffff; font-weight: 600; }
+    .sms-box {
+      background: #0f172a; padding: 7px; border-radius: 6px; font-family: monospace;
+      font-size: 11px; color: #93c5fd; word-break: break-word; margin-top: 6px;
+    }
+    /* Subtle neutral basemap so routes & pins pop cleanly */
+    .leaflet-tile-pane { filter: saturate(0.55) contrast(1.04) brightness(0.98); }
+
+    /* Compact, modern navigation pins */
+    .poi-icon {
+      display: flex; align-items: center; justify-content: center;
+      width: 16px; height: 16px; border-radius: 50%;
+      border: 1.5px solid rgba(255,255,255,0.92);
+      font-size: 9px; font-weight: 700; color: #fff;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.35);
+      transition: transform 0.15s ease;
+    }
+    .poi-icon:hover { transform: scale(1.25); }
+
+    /* Clean static halo for the selected destination */
+    .selected-halo {
+      width: 28px; height: 28px; border-radius: 50%;
+      background: rgba(56, 189, 248, 0.22);
+      border: 2px solid #0284c7;
+      box-shadow: 0 2px 6px rgba(2, 132, 199, 0.35);
+    }
+    #strobe-overlay {
+      display: none; position: fixed; inset: 0; z-index: 99999;
+      align-items: center; justify-content: center; flex-direction: column;
+      font-size: 32px; font-weight: 900;
+    }
+  </style>
+</head>
+<body>
+  <div id="status-bar">
+    <div>
+      <span class="badge b-off">OFFLINE MODE · No Live Dispatch</span>
+      <span id="gps-badge" class="badge b-ok">Live GNSS (±8m)</span>
+      <span id="bubble-badge" class="badge b-ok">INSIDE_BUBBLE</span>
+    </div>
+    <div>
+      <span id="scorer-badge" class="badge b-info">ML GBDT (4.8 KB)</span>
+      <span id="latency-badge" style="color:#94a3b8;">-- ms</span>
+    </div>
+  </div>
+
+  <div id="layout">
+    <div id="map"></div>
+    <div id="sidebar">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="route">Route &amp; Voice</button>
+        <button class="tab-btn" data-tab="havens">Safe Havens</button>
+        <button class="tab-btn" data-tab="sim">Simulator</button>
+      </div>
+
+      <!-- TAB 1: ROUTE & VOICE -->
+      <div id="tab-route" class="tab-pane active">
+        <div class="row">
+          <button id="m-balanced" class="active" style="flex:1;">Balanced Safe</button>
+          <button id="m-urgent" style="flex:1;">Urgent Nearest</button>
+          <button id="btn-go-signal" class="amber">Last Signal</button>
+        </div>
+        <div id="route-pane-content">Loading ABESIT offline pack...</div>
+      </div>
+
+      <!-- TAB 2: SAFE HAVENS & WHERE AM I -->
+      <div id="tab-havens" class="tab-pane">
+        <div class="sec-title" style="margin-top:0;">Filter Safe Havens on Map</div>
+        <div class="row" id="cat-filters">
+          <span class="pill" data-cat="hospital" style="background:#e11d48;">+ Hospital</span>
+          <span class="pill" data-cat="police" style="background:#2563eb;">P Police</span>
+          <span class="pill" data-cat="petrol_pump" style="background:#059669;">F Petrol</span>
+          <span class="pill" data-cat="hotel" style="background:#7c3aed;">H Hotel</span>
+        </div>
+        <div id="havens-pane-content"></div>
+      </div>
+
+      <!-- TAB 3: JUDGE DEMO SIMULATOR -->
+      <div id="tab-sim" class="tab-pane">
+        <div class="sec-title" style="margin-top:0;">Map Click Tool (Right-Click = Avoid Pin)</div>
+        <div class="card">
+          <div class="row">
+            <button id="tool-move" class="active">Move Tourist</button>
+            <button id="tool-avoid">Drop Avoid Pin</button>
+            <button id="tool-signal">Move Signal</button>
+          </div>
+          <button id="btn-clear-avoid" style="width:100%;">Clear Avoid Pins (0)</button>
+        </div>
+
+        <div class="sec-title">3-State Location Honesty</div>
+        <div class="card">
+          <div class="row" style="margin-bottom:0;">
+            <button class="gps-btn active" data-gps="live" style="flex:1;">Live GNSS</button>
+            <button class="gps-btn" data-gps="cached" style="flex:1;">Cached (12m)</button>
+            <button class="gps-btn" data-gps="none" style="flex:1;">No Fix</button>
+          </div>
+        </div>
+
+        <div class="sec-title">Environment &amp; ML Controls</div>
+        <div class="card">
+          <div class="row">
+            <button id="t-day" style="flex:1;">Day (2 PM)</button>
+            <button id="t-night" class="active" style="flex:1;">Night (10:30 PM)</button>
+          </div>
+          <div class="row" style="align-items:center;">
+            <span style="color:#94a3b8;font-size:11px;">Cache Age:</span>
+            <button class="age-btn" data-age="1">1h</button>
+            <button class="age-btn active" data-age="6">6h</button>
+            <button class="age-btn" data-age="24">24h</button>
+            <button class="age-btn" data-age="48">48h</button>
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;margin-top:6px;cursor:pointer;">
+            <input type="checkbox" id="chk-fallback" /> Force Fallback Scorer (Simulate Missing ML File)
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="strobe-overlay">
+    <div>VISUAL SOS STROBE ACTIVE</div>
+    <button id="btn-stop-strobe" style="margin-top:20px;padding:12px 24px;font-size:16px;">Stop Strobe</button>
+  </div>
+
+  <script>
+    const state = {
+      userLat: 28.6336, userLon: 77.4479,
+      signalLat: 28.6406, signalLon: 77.4419,
+      mode: 'balanced', isNight: true, dataAge: 6,
+      gpsState: 'live', useFallback: false,
+      selectedPoiIdx: 0, avoidPins: [],
+      clickTool: 'move',
+      activeCats: new Set(['hospital', 'police', 'petrol_pump', 'hotel']),
+      pois: [], lastRoute: null
+    };
+
+    const poiMeta = {
+      hospital:    { color: '#e11d48', sym: '+' },
+      police:      { color: '#2563eb', sym: 'P' },
+      petrol_pump: { color: '#059669', sym: 'F' },
+      hotel:       { color: '#7c3aed', sym: 'H' }
+    };
+
+    let map, userMarker, signalMarker, poiLayer, avoidLayer, routeLayer, pulseMarker;
+    let strobeTimer = null, walkTimer = null;
+
+    async function init() {
+      const res = await fetch('/api/init');
+      const data = await res.json();
+      state.userLat = data.center[0]; state.userLon = data.center[1];
+      state.signalLat = data.default_signal[0]; state.signalLon = data.default_signal[1];
+      state.pois = data.pois;
+
+      map = L.map('map').setView(data.center, 15);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Esri'
+      }).addTo(map);
+
+      L.circle(data.center, { radius: data.radius_m, color: '#2563eb', fill: false, dashArray: '6' }).bindTooltip('4 km Offline Pack Boundary').addTo(map);
+      L.circle(data.center, { radius: data.trigger_m, color: '#64748b', fill: false, dashArray: '3' }).bindTooltip('2.5 km Auto-Refresh Trigger').addTo(map);
+
+      data.risk_zones.forEach(z => {
+        L.circle([z.lat, z.lon], { radius: z.radius_m, color: z.color, fillColor: z.color, fillOpacity: 0.25 })
+          .bindTooltip(`${z.tier} SOS Zone (${z.count} SOS)`).addTo(map);
+      });
+
+      poiLayer = L.layerGroup().addTo(map);
+      avoidLayer = L.layerGroup().addTo(map);
+      routeLayer = L.layerGroup().addTo(map);
+
+      userMarker = L.circleMarker([state.userLat, state.userLon], {
+        radius: 9, color: '#fff', weight: 2.5, fillColor: '#000', fillOpacity: 1
+      }).bindTooltip('Tourist (You)').addTo(map);
+
+      signalMarker = L.circleMarker([state.signalLat, state.signalLon], {
+        radius: 8, color: '#fff', weight: 2, fillColor: '#0284c7', fillOpacity: 1
+      }).bindTooltip('Last Known Signal Point').on('click', (e) => {
+        L.DomEvent.stopPropagation(e);
+        state.selectedPoiIdx = -1;
+        evaluate();
+      }).addTo(map);
+
+      map.on('click', (e) => {
+        stopWalk();
+        if (state.clickTool === 'move') {
+          state.userLat = e.latlng.lat; state.userLon = e.latlng.lng;
+          userMarker.setLatLng(e.latlng);
+        } else if (state.clickTool === 'avoid') {
+          addAvoidPin(e.latlng.lat, e.latlng.lng);
+        } else if (state.clickTool === 'signal') {
+          state.signalLat = e.latlng.lat; state.signalLon = e.latlng.lng;
+          signalMarker.setLatLng(e.latlng);
+        }
+        evaluate();
+      });
+
+      map.on('contextmenu', (e) => {
+        stopWalk();
+        addAvoidPin(e.latlng.lat, e.latlng.lng);
+        evaluate();
+      });
+
+      drawPois();
+      wireControls();
+      evaluate();
+    }
+
+    function addAvoidPin(lat, lon) {
+      state.avoidPins.push({ lat, lon });
+      L.circleMarker([lat, lon], {
+        radius: 8, color: '#fff', weight: 2, fillColor: '#f97316', fillOpacity: 0.95
+      }).bindTooltip('Offline "Avoid Ahead" Obstacle Pin').addTo(avoidLayer);
+      document.getElementById('btn-clear-avoid').textContent = `Clear Avoid Pins (${state.avoidPins.length})`;
+    }
+
+    function drawPois() {
+      poiLayer.clearLayers();
+      state.pois.forEach(p => {
+        if (!state.activeCats.has(p.type)) return;
+        const meta = poiMeta[p.type] || { color: '#64748b', sym: '•' };
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="poi-icon" style="background:${meta.color};">${meta.sym}</div>`,
+          iconSize: [16, 16], iconAnchor: [8, 8]
+        });
+        L.marker([p.lat, p.lon], { icon })
+          .bindTooltip(`${p.name} (${p.type.replace('_', ' ')})`)
+          .on('click', (e) => {
+            L.DomEvent.stopPropagation(e);
+            stopWalk();
+            state.selectedPoiIdx = p.idx;
+            switchTab('route');
+            evaluate();
+          }).addTo(poiLayer);
+      });
+    }
+
+    function segColor(tier) {
+      if (tier === 'Lower Caution') return '#16a34a';
+      if (tier === 'Uncertain') return '#f59e0b';
+      return '#dc2626';
+    }
+
+    function barHtml(label, pct) {
+      const col = pct < 35 ? '#16a34a' : (pct < 65 ? '#f59e0b' : '#dc2626');
+      return `
+        <div class="bar-row">
+          <div class="bar-lbl"><span>${label}</span><b>${pct}%</b></div>
+          <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${col};"></div></div>
+        </div>`;
+    }
+
+    function tierBadge(tier) {
+      if (tier === 'Lower Caution') return '<span class="badge b-ok">Lower Caution</span>';
+      if (tier === 'Uncertain') return '<span class="badge b-warn">Uncertain</span>';
+      return '<span class="badge b-off">Higher Caution</span>';
+    }
+
+    async function evaluate() {
+      const res = await fetch('/api/evaluate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          user_lat: state.userLat, user_lon: state.userLon,
+          signal_lat: state.signalLat, signal_lon: state.signalLon,
+          mode: state.mode, is_night: state.isNight, data_age_hours: state.dataAge,
+          gps_state: state.gpsState, use_fallback: state.useFallback,
+          selected_poi_idx: state.selectedPoiIdx, avoid_pins: state.avoidPins
+        })
+      });
+      const data = await res.json();
+
+      const gpsEl = document.getElementById('gps-badge');
+      if (state.gpsState === 'live') { gpsEl.textContent = 'Live GNSS (±8m)'; gpsEl.className = 'badge b-ok'; }
+      else if (state.gpsState === 'cached') { gpsEl.textContent = 'CACHED FIX (12m old)'; gpsEl.className = 'badge b-warn'; }
+      else { gpsEl.textContent = 'NO GPS FIX'; gpsEl.className = 'badge b-off'; }
+
+      const bubEl = document.getElementById('bubble-badge');
+      bubEl.textContent = `${data.bubble.status} (${data.bubble.dist_from_center_m}m)`;
+      bubEl.className = 'badge ' + (
+        data.bubble.status === 'INSIDE_BUBBLE' ? 'b-ok' :
+        data.bubble.status === 'REFRESH_TRIGGERED' ? 'b-warn' : 'b-off'
+      );
+
+      document.getElementById('scorer-badge').textContent = data.scorer_label;
+      document.getElementById('latency-badge').textContent = `${data.latency_ms} ms`;
+
+      routeLayer.clearLayers();
+      if (pulseMarker) { map.removeLayer(pulseMarker); pulseMarker = null; }
+
+      const routeBox = document.getElementById('route-pane-content');
+      const havensBox = document.getElementById('havens-pane-content');
+
+      if (data.degraded) {
+        const lines = Object.entries(data.emergency_card.helplines_india)
+          .map(([k, v]) => `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #334155;"><span>${k}</span><b>${v}</b></div>`)
+          .join('');
+        routeBox.innerHTML = `
+          <div class="sec-title" style="color:#f87171;">Graceful Fallback · Emergency Survival Card</div>
+          <div class="card" style="border:1px solid #dc2626;">
+            <div style="color:#fecaca;font-weight:700;margin-bottom:6px;">${data.degraded_reason}</div>
+            <div style="color:#cbd5e1;font-size:11.5px;margin-bottom:8px;">${data.emergency_card.note}</div>
+            ${lines}
+            <button id="btn-strobe" class="danger" style="width:100%;margin-top:10px;">Activate Visual SOS Strobe</button>
+          </div>`;
+        document.getElementById('btn-strobe').onclick = startStrobe;
+        havensBox.innerHTML = '<div class="card">Safe-haven routing paused while degraded.</div>';
+        return;
+      }
+
+      const r = data.route;
+      state.lastRoute = r;
+
+      // Draw dashed shortest path
+      if (r.shortest_coords.length > 1) {
+        L.polyline(r.shortest_coords, { color: '#94a3b8', weight: 3.5, dashArray: '6,6', opacity: 0.75 })
+          .bindTooltip(`Shortest Path (${r.shortest_length_m}m)`).addTo(routeLayer);
+      }
+
+      // Crisp dark casing underneath the route (Google Maps / Apple Maps style)
+      if (r.ml_coords.length > 1) {
+        L.polyline(r.ml_coords, { color: '#0f172a', weight: 8, opacity: 0.7 }).addTo(routeLayer);
+      }
+
+      // Color-coded caution heatmap segments on top of casing
+      r.ml_segments.forEach(seg => {
+        L.polyline(seg.coords, { color: segColor(seg.tier), weight: 4.5, opacity: 1.0 })
+          .bindTooltip(`Segment Caution: ${seg.caution}/100 (${seg.tier})`).addTo(routeLayer);
+      });
+
+      // Clean static halo around selected destination
+      pulseMarker = L.marker([r.lat, r.lon], {
+        interactive: false,
+        icon: L.divIcon({ className: '', html: '<div class="selected-halo"></div>', iconSize: [28, 28], iconAnchor: [14, 14] })
+      }).addTo(map);
+
+      const cachedWarn = state.gpsState === 'cached'
+        ? `<div style="background:#78350f;color:#fef3c7;padding:6px 9px;border-radius:6px;margin-bottom:8px;font-size:11px;">
+             <b>Using Cached GPS (12 min old):</b> Fresh satellite fix unavailable; verify surroundings.
+           </div>` : '';
+
+      const refreshWarn = data.bubble.should_refresh
+        ? `<div style="background:#78350f;color:#fef3c7;padding:6px 9px;border-radius:6px;margin-bottom:8px;font-size:11px;">
+             <b>Sliding Bubble (&gt;2.5 km):</b> Will auto-download new 4 km map when online (${data.bubble.remaining_buffer_m}m buffer left).
+           </div>` : '';
+
+      const b = r.breakdown;
+      const stepsHtml = r.voice_steps.map((s, i) => `<li id="step-${i}">${s}</li>`).join('');
+
+      routeBox.innerHTML = `
+        ${cachedWarn}${refreshWarn}
+        <div class="card">
+          <div style="font-size:11px;color:#38bdf8;font-weight:700;">${r.type.replace('_',' ').toUpperCase()} · ${state.mode.toUpperCase()}</div>
+          <div style="font-size:15px;font-weight:700;margin:2px 0 4px;">${r.name}</div>
+          ${tierBadge(r.tier)} <span style="color:#cbd5e1;font-size:11.5px;">Walk ${r.length_m}m (~${r.eta_min} min ${r.direction})</span>
+          <div class="compare-pill">
+            <span>Active (${state.useFallback ? 'Rule' : 'ML GBDT'}): <b>${r.avg_caution}/100</b></span>
+            <span style="color:#94a3b8;">Rule Baseline: <b>${r.baseline_avg_caution}/100</b></span>
+          </div>
+          <div style="margin-top:9px;">
+            ${barHtml('Hazard Proximity Risk', b.hazard_risk)}
+            ${barHtml('Road Class & Night Risk', b.road_night_risk)}
+            ${barHtml('Unverified Street Lighting', b.lighting_gap)}
+            ${barHtml('Cache Staleness (' + state.dataAge + 'h)', b.cache_staleness)}
+          </div>
+          <div style="font-size:11px;color:#94a3b8;margin-top:6px;">
+            Phone: ${r.phone || 'N/A'} · Hours: ${r.hours || 'Unverified offline'}
+          </div>
+          <div class="row" style="margin-top:8px;">
+            <button id="btn-walk" class="active" style="flex:1;">Simulate Walk</button>
+            <button id="btn-speak" class="green" style="flex:1;">Speak</button>
+            <button id="btn-stop">Stop</button>
+          </div>
+          <ol class="steps">${stepsHtml}</ol>
+        </div>`;
+
+      document.getElementById('btn-walk').onclick = toggleWalk;
+      document.getElementById('btn-speak').onclick = () => speakText(r.voice_steps.join(' '));
+      document.getElementById('btn-stop').onclick = () => { stopWalk(); window.speechSynthesis.cancel(); };
+
+      // Populate Tab 2: Safe Havens + Where Am I
+      const recsHtml = data.quick_recs.map(q => `
+        <div class="rec-item" data-idx="${q.idx}">
+          <div><b>${q.name}</b><br><span style="color:#94a3b8;font-size:11px;">${q.type.replace('_',' ').toUpperCase()} · ${q.length_m}m (~${q.eta_min}m)</span></div>
+          <div>${tierBadge(q.tier)}</div>
+        </div>`).join('');
+
+      havensBox.innerHTML = `
+        <div class="sec-title">Nearest Safe Havens (Ranked)</div>
+        <div class="card">${recsHtml}</div>
+        <div class="sec-title">"Where Am I?" &amp; 1-Tap Offline SMS</div>
+        <div class="card">
+          <div><b>Location:</b> ${data.where_am_i.summary}</div>
+          <div class="sms-box">${data.where_am_i.sms_prefill}</div>
+          <button id="btn-copy-sms" style="width:100%;margin-top:6px;">Copy Offline SMS Payload</button>
+        </div>`;
+
+      document.querySelectorAll('.rec-item').forEach(el => {
+        el.onclick = () => { stopWalk(); state.selectedPoiIdx = parseInt(el.dataset.idx, 10); switchTab('route'); evaluate(); };
+      });
+      document.getElementById('btn-copy-sms').onclick = () => {
+        navigator.clipboard.writeText(data.where_am_i.sms_prefill);
+        document.getElementById('btn-copy-sms').textContent = 'Copied SMS to Clipboard!';
+      };
+    }
+
+    function speakText(text) {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 1.0;
+      window.speechSynthesis.speak(u);
+    }
+
+    function toggleWalk() {
+      if (walkTimer) { stopWalk(); return; }
+      const r = state.lastRoute;
+      if (!r || r.ml_coords.length < 2) return;
+
+      const btn = document.getElementById('btn-walk');
+      btn.textContent = 'Stop Walk';
+      btn.className = 'danger';
+
+      let idx = 0;
+      let lastStepIdx = -1;
+      const coords = r.ml_coords;
+      const steps = r.voice_steps;
+
+      walkTimer = setInterval(() => {
+        if (idx >= coords.length) { stopWalk(); return; }
+        userMarker.setLatLng(coords[idx]);
+        const stepIdx = Math.min(steps.length - 1, Math.floor((idx / coords.length) * steps.length));
+        if (stepIdx !== lastStepIdx) {
+          lastStepIdx = stepIdx;
+          document.querySelectorAll('ol.steps li').forEach(li => li.classList.remove('active-step'));
+          const activeLi = document.getElementById('step-' + stepIdx);
+          if (activeLi) activeLi.classList.add('active-step');
+          speakText(steps[stepIdx]);
+        }
+        idx++;
+      }, 320);
+    }
+
+    function stopWalk() {
+      if (walkTimer) { clearInterval(walkTimer); walkTimer = null; }
+      userMarker.setLatLng([state.userLat, state.userLon]);
+      const btn = document.getElementById('btn-walk');
+      if (btn) { btn.textContent = 'Simulate Walk'; btn.className = 'active'; }
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+    }
+
+    function wireControls() {
+      document.querySelectorAll('.tab-btn').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+
+      const setTool = (t) => {
+        state.clickTool = t;
+        ['move', 'avoid', 'signal'].forEach(k => document.getElementById('tool-' + k).classList.toggle('active', k === t));
+      };
+      document.getElementById('tool-move').onclick = () => setTool('move');
+      document.getElementById('tool-avoid').onclick = () => setTool('avoid');
+      document.getElementById('tool-signal').onclick = () => setTool('signal');
+
+      document.getElementById('btn-clear-avoid').onclick = () => {
+        state.avoidPins = []; avoidLayer.clearLayers();
+        document.getElementById('btn-clear-avoid').textContent = 'Clear Avoid Pins (0)';
+        evaluate();
+      };
+      document.getElementById('btn-go-signal').onclick = () => { stopWalk(); state.selectedPoiIdx = -1; evaluate(); };
+
+      document.getElementById('m-balanced').onclick = () => {
+        state.mode = 'balanced';
+        document.getElementById('m-balanced').classList.add('active');
+        document.getElementById('m-urgent').classList.remove('active');
+        evaluate();
+      };
+      document.getElementById('m-urgent').onclick = () => {
+        state.mode = 'urgent';
+        document.getElementById('m-urgent').classList.add('active');
+        document.getElementById('m-balanced').classList.remove('active');
+        evaluate();
+      };
+
+      document.getElementById('t-day').onclick = () => {
+        state.isNight = false;
+        document.getElementById('t-day').classList.add('active');
+        document.getElementById('t-night').classList.remove('active');
+        evaluate();
+      };
+      document.getElementById('t-night').onclick = () => {
+        state.isNight = true;
+        document.getElementById('t-night').classList.add('active');
+        document.getElementById('t-day').classList.remove('active');
+        evaluate();
+      };
+
+      document.querySelectorAll('.age-btn').forEach(btn => {
+        btn.onclick = () => {
+          state.dataAge = parseFloat(btn.dataset.age);
+          document.querySelectorAll('.age-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          evaluate();
+        };
+      });
+
+      document.querySelectorAll('.gps-btn').forEach(btn => {
+        btn.onclick = () => {
+          state.gpsState = btn.dataset.gps;
+          document.querySelectorAll('.gps-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          evaluate();
+        };
+      });
+
+      document.getElementById('chk-fallback').onchange = (e) => { state.useFallback = e.target.checked; evaluate(); };
+
+      document.querySelectorAll('#cat-filters .pill').forEach(pill => {
+        pill.onclick = () => {
+          const c = pill.dataset.cat;
+          if (state.activeCats.has(c)) {
+            if (state.activeCats.size === 1) return;
+            state.activeCats.delete(c); pill.classList.add('inactive');
+          } else {
+            state.activeCats.add(c); pill.classList.remove('inactive');
+          }
+          drawPois();
+        };
+      });
+
+      document.getElementById('btn-stop-strobe').onclick = stopStrobe;
+    }
+
+    function startStrobe() {
+      const ov = document.getElementById('strobe-overlay');
+      ov.style.display = 'flex';
+      let white = true;
+      strobeTimer = setInterval(() => {
+        ov.style.background = white ? '#ffffff' : '#dc2626';
+        ov.style.color = white ? '#000000' : '#ffffff';
+        white = !white;
+      }, 250);
+    }
+    function stopStrobe() {
+      clearInterval(strobeTimer);
+      document.getElementById('strobe-overlay').style.display = 'none';
+    }
+
+    init();
+  </script>
+</body>
+</html>

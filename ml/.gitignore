@@ -1,0 +1,11 @@
+﻿.venv/
+venv/
+__pycache__/
+*.pyc
+.env
+*.csv
+*.parquet
+*.osm.pbf
+cache/
+artifacts/dynamic_packs/
+artifacts/*_debug.html

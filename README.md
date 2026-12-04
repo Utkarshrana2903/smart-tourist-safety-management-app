@@ -5,15 +5,15 @@ help response teams maintain better visibility of reported incidents,
 hazards, and area-level risk.
 
 MoDoNER brings together a **Flutter mobile application**, a **FastAPI
-backend**, and a **web-based Command Center**. The system is being
-developed as a team-built software product, with an emphasis on
-practical safety workflows, resilient incident reporting, and
-operational visibility.
+backend**, a **web-based Command Center**, and an **offline-capable ML
+route-risk engine**. The system is being developed as a team-built
+software product, with an emphasis on practical safety workflows,
+resilient incident reporting, and operational visibility.
 
 > **Project status:** Active development. This repository contains the
-> current application implementation. Some resilience and predictive
-> capabilities remain under development and are identified separately
-> below.
+> current full-stack application and ML route-caution implementation.
+> Some resilience and integration capabilities remain under development
+> and are identified separately below.
 
 ---
 
@@ -26,9 +26,10 @@ operational visibility.
 - [Repository layout](#repository-layout)
 - [Getting started](#getting-started)
   - [Prerequisites](#prerequisites)
-  - [1--backend](#1--backend)
-  - [2--command-center](#2--command-center)
-  - [3--mobile-application](#3--mobile-application)
+  - [1 --- Backend](#1-----backend)
+  - [2 --- Command Center](#2-----command-center)
+  - [3 --- Mobile application](#3-----mobile-application)
+  - [4 --- ML route-risk engine](#4-----ml-route-risk-engine)
 - [Configuration and networking](#configuration-and-networking)
 - [API documentation](#api-documentation)
 - [Current scope and future work](#current-scope-and-future-work)
@@ -46,7 +47,7 @@ limitations, or situations where communicating an incident quickly is
 difficult. At the same time, response teams need a clearer view of
 incoming reports and the locations where attention may be required.
 
-MoDoNER is being built to connect these two sides:
+MoDoNER is being built to connect these sides:
 
 - A mobile experience for users to access safety-related information
   and report incidents.
@@ -54,6 +55,10 @@ MoDoNER is being built to connect these two sides:
   information, and risk-zone data.
 - A Command Center that gives authorized operators a consolidated view
   of safety activity and operational information.
+- An offline-capable ML route-risk engine (`ml/`) that extracts
+  OpenStreetMap (OSM) road features, scores road segments with a
+  lightweight Gradient Boosted Decision Tree (`CautionScorer`), and
+  generates compact offline packs for low-connectivity routing.
 
 The goal is to move beyond a standalone panic button toward a connected
 safety workflow.
@@ -109,6 +114,24 @@ users. Its current codebase includes:
 The exact operational workflows available in a running deployment depend
 on the configured backend and the current integration state.
 
+### ML route-risk engine
+
+The `ml/` module provides offline-first road segment caution scoring
+and route evaluation:
+
+- **Road feature pipeline (`pipeline/`)** --- extracts OpenStreetMap
+  road and contextual attributes to build segment-level features and
+  compact offline region packs (such as `abesit_offline_pack.json`).
+- **CautionScorer (`engine/` & `artifacts/caution_model.json`)** --- a
+  lightweight Gradient Boosted Decision Tree (GBDT) model that scores
+  road segment caution without requiring heavy GPU inference.
+- **Offline route demo & testbed (`4_offline_route_demo.py`,
+  `run_testbed.py`, `stress_test.py`)** --- validates offline route
+  scoring, pack loading, and runtime performance.
+- **Interactive playground (`live_playground.py`, `playground.html`)**
+  --- local web visualizer for inspecting scored road segments and
+  testing route caution behavior interactively.
+
 ---
 
 ## Architecture
@@ -122,34 +145,36 @@ flowchart TD
     B --> F[Incidents and SOS]
     B --> G[Hazards and Risk Zones]
     B --> H[Analytics and Command Center APIs]
+    I[ML Pipeline & CautionScorer GBDT] -->|Offline Region Packs & Caution Scores| A
+    I -->|Segment Risk Artifacts| B
 ```
 
 **Typical data flow**
 
-1.  A user interacts with the mobile application.
-2.  The application sends an authenticated request to the backend.
-3.  The backend validates the request and performs the relevant
-    operation.
-4.  Application data is stored or retrieved through the database layer.
-5.  The Command Center consumes backend data to present operational
-    information.
+1. A user interacts with the mobile application.
+2. The application sends an authenticated request to the backend (or
+   uses a cached offline region pack when connectivity is limited).
+3. The backend validates the request and performs the relevant
+   operation.
+4. Application data is stored or retrieved through the database layer.
+5. The Command Center consumes backend data to present operational
+   information.
 
 ---
 
 ## Technology stack
 
-Layer Technologies
-
----
-
-Mobile Flutter, Dart
-Backend Python, FastAPI, SQLAlchemy, Pydantic
-Database MySQL, PyMySQL
-Database migrations Alembic
-Web Command Center React, TypeScript, Vite
-Mapping Flutter Map / Leaflet ecosystem
-Authentication JWT-based authentication
-API communication HTTP / JSON
+| Layer               | Technologies                                                                               |
+| :------------------ | :----------------------------------------------------------------------------------------- |
+| Mobile              | Flutter, Dart                                                                              |
+| Backend             | Python, FastAPI, SQLAlchemy, Pydantic                                                      |
+| ML & Geospatial     | Python, Gradient Boosted Decision Trees (`CautionScorer`), OpenStreetMap, GeoPandas, SciPy |
+| Database            | MySQL, PyMySQL                                                                             |
+| Database migrations | Alembic                                                                                    |
+| Web Command Center  | React, TypeScript, Vite                                                                    |
+| Mapping             | Flutter Map / Leaflet ecosystem                                                            |
+| Authentication      | JWT-based authentication                                                                   |
+| API communication   | HTTP / JSON                                                                                |
 
 ---
 
@@ -179,6 +204,20 @@ MoDoNER/
 │   ├── package.json
 │   └── .env.example
 │
+├── ml/
+│   ├── artifacts/
+│   │   ├── abesit_offline_pack.json   # Prebuilt offline spatial pack
+│   │   └── caution_model.json         # Trained CautionScorer GBDT artifact
+│   ├── engine/               # Route scoring and CautionScorer inference logic
+│   ├── pipeline/             # OSM extraction and feature engineering pipeline
+│   ├── 4_offline_route_demo.py
+│   ├── config.py
+│   ├── live_playground.py
+│   ├── playground.html
+│   ├── run_testbed.py
+│   ├── stress_test.py
+│   └── requirements.txt
+│
 ├── mobile/
 │   ├── android/
 │   ├── ios/
@@ -193,8 +232,9 @@ MoDoNER/
 └── .gitignore
 ```
 
-Generated folders such as `.venv`, `node_modules`, `build`, and `dist`
-are intentionally excluded from this overview.
+Generated folders and local caches such as `.venv`, `node_modules`,
+`build`, `dist`, and `ml/cache` are intentionally excluded from this
+overview.
 
 ---
 
@@ -219,7 +259,7 @@ Install the following tools:
 Clone the repository:
 
 ```bash
-git clone https://github.com/Utkarshrana2903/smart-tourist-safety-management-app.git
+git clone [https://github.com/Utkarshrana2903/smart-tourist-safety-management-app.git](https://github.com/Utkarshrana2903/smart-tourist-safety-management-app.git)
 cd smart-tourist-safety-management-app
 ```
 
@@ -314,6 +354,40 @@ The generated APK is normally written to:
 mobile/build/app/outputs/flutter-apk/app-debug.apk
 ```
 
+### 4 --- ML route-risk engine
+
+Open a fourth terminal to run the offline route scorer, testbed, or
+interactive playground:
+
+```powershell
+cd ml
+
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+Run the offline route-scoring demo using the bundled region pack:
+
+```powershell
+python 4_offline_route_demo.py
+```
+
+Run the evaluation testbed or stress benchmark:
+
+```powershell
+python run_testbed.py
+python stress_test.py
+```
+
+Launch the interactive route-caution playground:
+
+```powershell
+python live_playground.py
+```
+
 ---
 
 ## Configuration and networking
@@ -350,7 +424,7 @@ When the backend is running, FastAPI provides interactive API
 documentation at:
 
 ```text
-http://127.0.0.1:8000/docs
+[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
 ```
 
 Use the interactive documentation to inspect the routes, request
@@ -374,20 +448,24 @@ intentional.
 - Hazard and risk-zone API modules.
 - Web-based Command Center codebase with API integration and
   visualization components.
+- Offline-capable ML route-risk engine (`ml/`) with OSM feature
+  extraction, `CautionScorer` GBDT model, bundled offline pack,
+  testbed/stress scripts, and interactive playground.
 
 ### Future work
 
-- Offline machine-learning-based route-risk prediction using
-  appropriately prepared and validated data.
+- Expanding training data, validation, and regional coverage for the
+  ML route-risk model beyond initial test corridors.
 - Further resilience improvements for low-connectivity environments.
 - More complete validation of fallback communication workflows across
   supported devices and network conditions.
 - Expanded operational workflows, testing, and deployment hardening.
 
-**Machine-learning route-risk prediction is not currently presented as
-an implemented feature.** It is a planned direction that requires data
-preparation, model development, and evaluation before it can be relied
-upon.
+---
+
+## Screenshots
+
+_(Add mobile app, Command Center, and ML playground screenshots here.)_
 
 ---
 
@@ -395,24 +473,24 @@ upon.
 
 Contributions, suggestions, and bug reports are welcome.
 
-1.  Fork the repository.
+1. Fork the repository.
 
-2.  Create a branch for your change:
+2. Create a branch for your change:
 
-    ```bash
-    git checkout -b feature/your-feature-name
-    ```
+   ```bash
+   git checkout -b feature/your-feature-name
+   ```
 
-3.  Make focused changes and test them locally.
+3. Make focused changes and test them locally.
 
-4.  Commit with a clear message:
+4. Commit with a clear message:
 
-    ```bash
-    git add .
-    git commit -m "Add: describe your change"
-    ```
+   ```bash
+   git add .
+   git commit -m "Add: describe your change"
+   ```
 
-5.  Push your branch and open a Pull Request describing the change.
+5. Push your branch and open a Pull Request describing the change.
 
 Please do not commit `.env` files, passwords, API keys, signing
 credentials, generated build output, or private user data. Use example
@@ -424,21 +502,12 @@ configuration files with placeholder values where appropriate.
 
 MoDoNER is developed and maintained by a team of four.
 
----
-
-Team member GitHub
-
----
-
-**Team Lead** https://github.com/Utkarshrana2903
-
-**Teammate 2** https://github.com/vaibhavtrehan
-
-**Teammate 3** https://github.com/utkarshtiwari2274-lab
-
-**Teammate 4** https://github.com/utkarsh27275
-
----
+| Team member    | GitHub                                   |
+| :------------- | :--------------------------------------- |
+| **Team Lead**  | https://github.com/Utkarshrana2903       |
+| **Teammate 2** | https://github.com/vaibhavtrehan         |
+| **Teammate 3** | https://github.com/utkarshtiwari2274-lab |
+| **Teammate 4** | https://github.com/utkarsh27275          |
 
 ---
 

@@ -1,0 +1,5 @@
+osmnx>=2.0.0
+networkx>=3.2
+scikit-learn>=1.5.0
+numpy>=1.26.0
+pandas>=2.2.0
